@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JSON Converter — Escapado ↔ Normal</title>
+
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/dracula.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldgutter.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/dialog/dialog.min.css">
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #1e1e1e;
+      --bg2:      #252526;
+      --bg3:      #2d2d2d;
+      --bg4:      #37373d;
+      --border:   #3c3c3c;
+      --text:     #cccccc;
+      --text-dim: #858585;
+      --accent:   #0e7dce;
+      --red:      #f44747;
+      --green:    #4ec9b0;
+      --yellow:   #dcdcaa;
+    }
+
+    html, body {
+      height: 100%;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    body { display: flex; flex-direction: column; }
+
+    /* ── Header ─────────────────────────────────────────────── */
+    .header {
+      flex-shrink: 0;
+      height: 46px;
+      background: #323233;
+      border-bottom: 1px solid #111;
+      display: flex;
+      align-items: center;
+      padding: 0 18px;
+      gap: 14px;
+      user-select: none;
+    }
+
+    .header-icon {
+      width: 22px; height: 22px;
+      background: var(--accent);
+      border-radius: 5px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; flex-shrink: 0;
+    }
+
+    .header-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+
+    .header-sep { color: var(--border); }
+
+    .header-sub {
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    /* ── Workspace ───────────────────────────────────────────── */
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+
+    /* ── Panel ───────────────────────────────────────────────── */
+    .panel {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-bar {
+      flex-shrink: 0;
+      height: 35px;
+      background: var(--bg3);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 10px;
+      gap: 5px;
+    }
+
+    .panel-label {
+      flex: 1;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-dim);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sdot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      flex-shrink: 0;
+      transition: background 0.2s;
+    }
+    .sdot.err { background: var(--red); }
+    .sdot.warn { background: var(--yellow); }
+
+    .btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-dim);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 3px;
+      cursor: pointer;
+      transition: background .12s, color .12s, border-color .12s;
+      white-space: nowrap;
+    }
+    .btn:hover {
+      background: rgba(255,255,255,0.07);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn:active { background: rgba(255,255,255,0.12); }
+
+    .panel-editor {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+    }
+
+    .panel-editor .CodeMirror {
+      position: absolute;
+      inset: 0;
+      height: 100%;
+      font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
+      font-size: 13px;
+      line-height: 1.65;
+    }
+
+    .panel-editor .CodeMirror-scroll {
+      padding-bottom: 16px;
+    }
+
+    .err-bar {
+      flex-shrink: 0;
+      overflow: hidden;
+      max-height: 0;
+      transition: max-height 0.18s ease;
+      background: #2c1515;
+      border-top: 1px solid #5c2020;
+      font-size: 11px;
+      color: #e07070;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+    }
+    .err-bar.show { max-height: 26px; }
+
+    /* ── Divider ─────────────────────────────────────────────── */
+    .divider {
+      flex-shrink: 0;
+      width: 44px;
+      background: var(--bg2);
+      border-left: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      cursor: col-resize;
+      position: relative;
+      z-index: 10;
+    }
+
+    .divider::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: transparent;
+      transition: background .15s;
+    }
+    .divider:hover::before { background: rgba(14,125,206,0.08); }
+    .divider.dragging::before { background: rgba(14,125,206,0.15); }
+
+    .swap-btn {
+      position: relative;
+      z-index: 1;
+      width: 30px; height: 30px;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text-dim);
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px;
+      transition: background .15s, color .15s, border-color .15s, transform .3s;
+    }
+    .swap-btn:hover {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .swap-btn.spin { transform: rotate(180deg); }
+
+    /* ── Status bar ──────────────────────────────────────────── */
+    .statusbar {
+      flex-shrink: 0;
+      height: 22px;
+      background: var(--accent);
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      gap: 14px;
+      font-size: 11px;
+      color: rgba(255,255,255,0.85);
+      user-select: none;
+    }
+    .statusbar .push { margin-left: auto; opacity: 0.7; }
+
+    /* ── Toast ───────────────────────────────────────────────── */
+    .toast {
+      position: fixed;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      background: #3a3a3a;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 14px;
+      font-size: 12px;
+      color: var(--text);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity .2s, transform .2s;
+      z-index: 999;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* CodeMirror overrides */
+    .CodeMirror-foldgutter { width: 16px; }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-icon">{ }</div>
+  <div class="header-title">JSON Converter</div>
+  <span class="header-sep">—</span>
+  <div class="header-sub">Escapado ↔ Normal em tempo real</div>
+</div>
+
+<div class="workspace">
+
+  <!-- Left: Escaped JSON -->
+  <div class="panel" id="panel-l">
+    <div class="panel-bar">
+      <div class="panel-label">
+        <span class="sdot" id="dot-l"></span>
+        JSON Escapado
+      </div>
+      <button class="btn" onclick="fmt('l')" title="Formatar JSON">⊞ Formatar</button>
+      <button class="btn" onclick="copy_('l')" title="Copiar conteúdo">⎘ Copiar</button>
+      <button class="btn" onclick="clear_('l')" title="Limpar editor">✕</button>
+    </div>
+    <div class="panel-editor">
+      <textarea id="cm-l"></textarea>
+    </div>
+    <div class="err-bar" id="err-l"></div>
+  </div>
+
+  <!-- Center divider with swap -->
+  <div class="divider" id="divider">
+    <button class="swap-btn" id="swap-btn" onclick="swap()" title="Inverter painéis  (Ctrl+Shift+S)">⇄</button>
+  </div>
+
+  <!-- Right: Normal JSON -->
+  <div class="panel" id="panel-r">
+    <div class="panel-bar">
+      <div class="panel-label">
+        <span class="sdot" id="dot-r"></span>
+        JSON Normal
+      </div>
+      <button class="btn" onclick="fmt('r')" title="Formatar JSON">⊞ Formatar</button>
+      <button class="btn" onclick="copy_('r')" title="Copiar conteúdo">⎘ Copiar</button>
+      <button class="btn" onclick="clear_('r')" title="Limpar editor">✕</button>
+    </div>
+    <div class="panel-editor">
+      <textarea id="cm-r"></textarea>
+    </div>
+    <div class="err-bar" id="err-r"></div>
+  </div>
+
+</div>
+
+<div class="statusbar">
+  <span id="sb-l">Esquerda: 0 chars</span>
+  <span>·</span>
+  <span id="sb-r">Direita: 0 chars</span>
+  <span class="push">Ctrl+Shift+S  ⇄  inverter</span>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- CodeMirror core -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+<!-- Addons -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldgutter.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/brace-fold.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/selection/active-line.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/search.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/dialog/dialog.min.js"></script>
+
+<script>
+// ─── Editor setup ────────────────────────────────────────────────────────────
+
+const CM_OPTS = {
+  mode: { name: 'javascript', json: true },
+  theme: 'dracula',
+  lineNumbers: true,
+  tabSize: 2,
+  indentWithTabs: false,
+  lineWrapping: false,
+  matchBrackets: true,
+  autoCloseBrackets: true,
+  styleActiveLine: true,
+  foldGutter: true,
+  gutters: ['CodeMirror-linenumbers', 'CodeMirror-foldgutter'],
+  extraKeys: {
+    'Ctrl-F': 'findPersistent',
+    'Ctrl-/': 'toggleComment',
+  },
+};
+
+const L = CodeMirror.fromTextArea(document.getElementById('cm-l'), { ...CM_OPTS, autofocus: true });
+const R = CodeMirror.fromTextArea(document.getElementById('cm-r'), CM_OPTS);
+
+// ─── Conversion: deep parse & deep stringify ──────────────────────────────────
+//
+// sPaths tracks which JSON paths held string values that were valid JSON.
+// deepParse expands those strings into objects (left → right).
+// deepStringify re-collapses them back into strings (right → left).
+
+let sPaths = new Set();
+
+function deepParse(v, path, out) {
+  if (typeof v === 'string') {
+    try {
+      const p = JSON.parse(v);
+      if (p !== null && typeof p === 'object') {
+        out.add(path);
+        return deepParse(p, path, out);
+      }
+    } catch {}
+    return v;
+  }
+  if (Array.isArray(v))
+    return v.map((x, i) => deepParse(x, `${path}[${i}]`, out));
+  if (v !== null && typeof v === 'object') {
+    const r = {};
+    for (const k of Object.keys(v))
+      r[k] = deepParse(v[k], path ? `${path}.${k}` : k, out);
+    return r;
+  }
+  return v;
+}
+
+function deepStringify(v, path, ps) {
+  if (Array.isArray(v)) {
+    const r = v.map((x, i) => deepStringify(x, `${path}[${i}]`, ps));
+    return ps.has(path) ? JSON.stringify(r) : r;
+  }
+  if (v !== null && typeof v === 'object') {
+    const r = {};
+    for (const k of Object.keys(v))
+      r[k] = deepStringify(v[k], path ? `${path}.${k}` : k, ps);
+    return ps.has(path) ? JSON.stringify(r) : r;
+  }
+  return v;
+}
+
+// ─── Sync state ──────────────────────────────────────────────────────────────
+
+let fromL = false, fromR = false;
+let timerL, timerR;
+
+function setErr(side, msg) {
+  const bar = document.getElementById(`err-${side}`);
+  const dot = document.getElementById(`dot-${side}`);
+  if (msg) {
+    bar.textContent = '⚠  ' + msg;
+    bar.classList.add('show');
+    dot.classList.add('err');
+  } else {
+    bar.classList.remove('show');
+    dot.classList.remove('err');
+  }
+}
+
+function updateStatus() {
+  document.getElementById('sb-l').textContent = `Esquerda: ${L.getValue().length.toLocaleString('pt-BR')} chars`;
+  document.getElementById('sb-r').textContent = `Direita: ${R.getValue().length.toLocaleString('pt-BR')} chars`;
+}
+
+function setR(val) { fromL = true;  R.setValue(val); fromL = false; }
+function setL(val) { fromR = true;  L.setValue(val); fromR = false; }
+
+function lToR() {
+  const raw = L.getValue().trim();
+  if (!raw) { setR(''); setErr('l', ''); updateStatus(); return; }
+  try {
+    const parsed = JSON.parse(raw);
+    const newPaths = new Set();
+    const deep = deepParse(parsed, '', newPaths);
+    sPaths = newPaths;
+    setR(JSON.stringify(deep, null, 2));
+    setErr('l', '');
+    setErr('r', '');
+  } catch (e) {
+    setErr('l', e.message);
+  }
+  updateStatus();
+}
+
+function rToL() {
+  const raw = R.getValue().trim();
+  if (!raw) { setL(''); setErr('r', ''); updateStatus(); return; }
+  try {
+    const parsed = JSON.parse(raw);
+    const escaped = deepStringify(parsed, '', sPaths);
+    setL(JSON.stringify(escaped, null, 2));
+    setErr('r', '');
+    setErr('l', '');
+  } catch (e) {
+    setErr('r', e.message);
+  }
+  updateStatus();
+}
+
+L.on('change', () => {
+  if (fromR) return;
+  clearTimeout(timerL);
+  timerL = setTimeout(lToR, 250);
+});
+
+R.on('change', () => {
+  if (fromL) return;
+  clearTimeout(timerR);
+  timerR = setTimeout(rToL, 250);
+});
+
+// ─── Actions ─────────────────────────────────────────────────────────────────
+
+function fmt(side) {
+  const ed = side === 'l' ? L : R;
+  try {
+    const v = JSON.stringify(JSON.parse(ed.getValue()), null, 2);
+    if (side === 'l') { fromR = true; ed.setValue(v); fromR = false; lToR(); }
+    else              { fromL = true; ed.setValue(v); fromL = false; rToL(); }
+  } catch {}
+}
+
+function clear_(side) {
+  (side === 'l' ? L : R).setValue('');
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+}
+
+function copy_(side) {
+  const val = (side === 'l' ? L : R).getValue();
+  navigator.clipboard.writeText(val).then(() => toast('Copiado!')).catch(() => {
+    // fallback
+    const ta = document.createElement('textarea');
+    ta.value = val;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    toast('Copiado!');
+  });
+}
+
+function swap() {
+  const lv = L.getValue(), rv = R.getValue();
+  fromL = fromR = true;
+  L.setValue(rv);
+  R.setValue(lv);
+  fromL = fromR = false;
+  sPaths = new Set();
+  clearTimeout(timerL);
+  lToR();
+
+  const btn = document.getElementById('swap-btn');
+  btn.classList.add('spin');
+  setTimeout(() => btn.classList.remove('spin'), 320);
+}
+
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.shiftKey && e.key.toUpperCase() === 'S') {
+    e.preventDefault();
+    swap();
+  }
+});
+
+// ─── Resizable split ─────────────────────────────────────────────────────────
+
+const dividerEl  = document.getElementById('divider');
+const panelL     = document.getElementById('panel-l');
+const panelR     = document.getElementById('panel-r');
+let dragging = false, dragStartX, dragStartW;
+
+dividerEl.addEventListener('mousedown', e => {
+  if (e.target.classList.contains('swap-btn')) return;
+  dragging    = true;
+  dragStartX  = e.clientX;
+  dragStartW  = panelL.offsetWidth;
+  dividerEl.classList.add('dragging');
+  document.body.style.cursor = 'col-resize';
+  document.body.style.userSelect = 'none';
+  e.preventDefault();
+});
+
+document.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  const workspace = document.querySelector('.workspace');
+  const total     = workspace.offsetWidth - dividerEl.offsetWidth;
+  const newW      = Math.max(180, Math.min(total - 180, dragStartW + (e.clientX - dragStartX)));
+  panelL.style.flex   = 'none';
+  panelL.style.width  = newW + 'px';
+  panelR.style.flex   = '1';
+  panelR.style.width  = '';
+  L.refresh();
+  R.refresh();
+});
+
+document.addEventListener('mouseup', () => {
+  if (!dragging) return;
+  dragging = false;
+  dividerEl.classList.remove('dragging');
+  document.body.style.cursor = '';
+  document.body.style.userSelect = '';
+});
+
+// ─── Example data ─────────────────────────────────────────────────────────────
+
+const EXAMPLE = {
+  "data": JSON.stringify({
+    "siglaShopping":     "FLSHOP",
+    "nomeShopping":      "Floripa Shopping",
+    "numeroContrato":    2022200023,
+    "nomeLoja":          "Testando Envio Postman",
+    "nomeResponsavel":   "Testando Envio Postman",
+    "celular":           "48 991393668",
+    "email":             "floripashopping@teste.com",
+    "exclusivoMultiVoce": true,
+    "nomeBeneficio":     "Caneca Brinde",
+    "campanhaRelacionada": "Dia das Maes",
+    "mecanicaBeneficio": "Desconto",
+    "termosCondicoes":   "Limitado a utilização de 01 por CPF",
+    "dataInicioBeneficio": "2025-06-16",
+    "dataFimBeneficio":  "2025-06-16",
+    "categoriaProduto":  "Alimentação",
+    "termoAdesao":       true,
+    "status":            "Aprovado"
+  })
+};
+
+L.setValue(JSON.stringify(EXAMPLE, null, 2));
+</script>
+
+</body>
+</html>
